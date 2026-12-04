@@ -67,7 +67,6 @@ func (u *Updater) runOnce(parentCtx context.Context) {
 		slog.Debug("public IPs have not changed, skipping dns update")
 		return
 	}
-	u.previousIps = &currentIps
 
 	slog.Debug("updating each record from config")
 
@@ -103,6 +102,8 @@ func (u *Updater) runOnce(parentCtx context.Context) {
 	if err := eg.Wait(); err != nil {
 		slog.Error("error during zone refresh", "error", err)
 	}
+
+	u.previousIps = &currentIps
 }
 
 // updateRecords returns a boolean telling whether the record's zone was changed.
