@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/alexzouiten/ovh-ddns/internal/config"
 	"github.com/alexzouiten/ovh-ddns/internal/fetcher"
@@ -38,39 +37,10 @@ func main() {
 		slog.Error("failed to create ovh client", "err", err)
 		os.Exit(1)
 	}
-	updater := updater.New(fetcher, ovh, cfg.Domains)
+	updater := updater.New(fetcher, ovh, cfg)
 
-	updateTicker := time.NewTicker(cfg.Update.Interval)
-	defer updateTicker.Stop()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
 
-	shutdownCh := make(chan struct{})
-
-	go func() {
-		sigCh := make(chan os.Signal, 1)
-		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-		<-sigCh
-		slog.Debug("received signal to shut down")
-		updateTicker.Stop()
-		close(shutdownCh)
-	}()
-
-	doUpdate := func() {
-		ctx, cancel := context.WithTimeout(context.Background(), cfg.Update.Timeout)
-		defer cancel()
-
-		err = updater.Update(ctx)
-		if err != nil {
-			slog.Error(err.Error())
-		}
-	}
-	doUpdate()
-
-	for {
-		select {
-		case <-shutdownCh:
-			return
-		case <-updateTicker.C:
-			doUpdate()
-		}
-	}
+	updater.Run(ctx)
 }

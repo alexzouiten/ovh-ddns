@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/alexzouiten/ovh-ddns/internal/config"
 	"github.com/alexzouiten/ovh-ddns/internal/fetcher"
@@ -36,18 +37,38 @@ func New(f *fetcher.Fetcher, o *ovh.Ovh, cfg config.Config) *Updater {
 	}
 }
 
-func (u *Updater) RunUpdate(ctx context.Context) error {
+// Run performs an update, then starts a ticker for next periodic updates.
+func (u *Updater) Run(ctx context.Context) {
+	ticker := time.NewTicker(u.cfg.Interval)
+	defer ticker.Stop()
+
+	for {
+		u.runOnce(ctx)
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (u *Updater) runOnce(parentCtx context.Context) {
+	ctx, cancel := context.WithTimeout(parentCtx, u.cfg.Timeout)
+	defer cancel()
+
 	slog.Debug("starting dns update")
 	slog.Debug("fetching current public IPs")
 	currentIps, err := u.fetcher.FetchIps(ctx, u.cfg.IpProvider)
 	if err != nil {
-		return err
+		slog.Error("error during IP fetch", "error", err)
+		return
 	}
 	slog.Debug("current public IPs", "v4", currentIps.V4, "v6", currentIps.V6)
 
 	if u.previousIps != nil && currentIps.Equal(*u.previousIps) {
 		slog.Debug("public IPs have not changed, skipping dns update")
-		return nil
+		return
 	}
 	u.previousIps = &currentIps
 
@@ -60,12 +81,13 @@ func (u *Updater) RunUpdate(ctx context.Context) error {
 		})
 	}
 	if err := eg.Wait(); err != nil {
-		return err
+		slog.Error("error during dns update", "error", err)
+		return
 	}
 
 	if len(u.zonesToRefresh) == 0 {
 		slog.Debug("no change was made, no zone to refresh")
-		return nil
+		return
 	}
 
 	// eliminate duplicates from zonesToRefresh
@@ -80,7 +102,9 @@ func (u *Updater) RunUpdate(ctx context.Context) error {
 			return u.ovh.Refresh(egCtx, zoneToRefresh)
 		})
 	}
-	return eg.Wait()
+	if err := eg.Wait(); err != nil {
+		slog.Error("error during zone refresh", "error", err)
+	}
 }
 
 func (u *Updater) updateRecords(ctx context.Context, ips model.Ips, recordCfg config.Record) error {
