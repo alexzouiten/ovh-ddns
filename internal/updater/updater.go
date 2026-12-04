@@ -145,21 +145,29 @@ func (u *Updater) updateRecords(ctx context.Context, ips model.Ips, recordCfg co
 }
 
 func (u *Updater) getCurrentRecord(ctx context.Context, recordCfg config.Record) (zone, error) {
-	ret := make(zone)
+	records := make([]*model.Record, len(recordCfg.Types))
 
 	eg, egCtx := errgroup.WithContext(ctx)
-	for _, recordType := range recordCfg.Types {
+	for i, recordType := range recordCfg.Types {
 		eg.Go(func() error {
 			record, err := u.ovh.GetRecord(egCtx, recordCfg.Zone, recordType, recordCfg.Subdomain)
 			if err != nil {
 				return err
 			}
-			ret[recordType] = record
+			records[i] = record
 			return nil
 		})
 	}
 	if err := eg.Wait(); err != nil {
 		return nil, err
+	}
+
+	ret := make(zone)
+	for i, record := range records {
+		if record == nil {
+			ret[recordCfg.Types[i]] = record
+		}
+		ret[record.Type] = record
 	}
 
 	return ret, nil
