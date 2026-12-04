@@ -7,7 +7,6 @@ import (
 	"net"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/alexzouiten/ovh-ddns/internal/config"
@@ -22,9 +21,7 @@ type Updater struct {
 	fetcher *fetcher.Fetcher
 	ovh     *ovh.Ovh
 
-	previousIps        *model.Ips
-	zonesToRefresh     []string
-	zonesToRefreshLock sync.Mutex
+	previousIps *model.Ips
 }
 
 type zone map[model.RecordType]*model.Record
@@ -74,10 +71,14 @@ func (u *Updater) runOnce(parentCtx context.Context) {
 
 	slog.Debug("updating each record from config")
 
+	haveZonesChanged := make([]bool, len(u.cfg.Records))
+
 	eg, egCtx := errgroup.WithContext(ctx)
-	for _, recordCfg := range u.cfg.Records {
+	for i, recordCfg := range u.cfg.Records {
 		eg.Go(func() error {
-			return u.updateRecords(egCtx, currentIps, recordCfg)
+			zoneChanged, err := u.updateRecords(egCtx, currentIps, recordCfg)
+			haveZonesChanged[i] = zoneChanged
+			return err
 		})
 	}
 	if err := eg.Wait(); err != nil {
@@ -85,19 +86,16 @@ func (u *Updater) runOnce(parentCtx context.Context) {
 		return
 	}
 
-	if len(u.zonesToRefresh) == 0 {
+	changedZones := collectChangedZones(u.cfg.Records, haveZonesChanged)
+	if len(changedZones) == 0 {
 		slog.Debug("no change was made, no zone to refresh")
 		return
 	}
 
-	// eliminate duplicates from zonesToRefresh
-	slices.Sort(u.zonesToRefresh)
-	u.zonesToRefresh = slices.Compact(u.zonesToRefresh)
-
-	slog.Debug(fmt.Sprintf("refreshing %d zones", len(u.zonesToRefresh)), "zones", strings.Join(u.zonesToRefresh, ", "))
+	slog.Debug(fmt.Sprintf("refreshing %d zones", len(changedZones)), "zones", strings.Join(changedZones, ", "))
 
 	eg, egCtx = errgroup.WithContext(ctx)
-	for _, zoneToRefresh := range u.zonesToRefresh {
+	for _, zoneToRefresh := range changedZones {
 		eg.Go(func() error {
 			return u.ovh.Refresh(egCtx, zoneToRefresh)
 		})
@@ -107,18 +105,21 @@ func (u *Updater) runOnce(parentCtx context.Context) {
 	}
 }
 
-func (u *Updater) updateRecords(ctx context.Context, ips model.Ips, recordCfg config.Record) error {
+// updateRecords returns a boolean telling whether the record's zone was changed.
+func (u *Updater) updateRecords(ctx context.Context, ips model.Ips, recordCfg config.Record) (bool, error) {
 	if ips.V4 == nil && slices.Contains(recordCfg.Types, model.RecordA) {
-		return ErrNoV4Address
+		return false, ErrNoV4Address
 	}
 	if ips.V6 == nil && slices.Contains(recordCfg.Types, model.RecordAAAA) {
-		return ErrNoV6Address
+		return false, ErrNoV6Address
 	}
 
 	currentRecords, err := u.getCurrentRecord(ctx, recordCfg)
 	if err != nil {
-		return err
+		return false, err
 	}
+
+	zoneChanged := false
 
 	eg, egCtx := errgroup.WithContext(ctx)
 	for recordType, record := range currentRecords {
@@ -126,6 +127,7 @@ func (u *Updater) updateRecords(ctx context.Context, ips model.Ips, recordCfg co
 			ip := ips.ForRecordType(recordType)
 
 			if record == nil {
+				zoneChanged = true
 				return u.createRecord(egCtx, ip, recordType, recordCfg)
 			}
 
@@ -134,11 +136,12 @@ func (u *Updater) updateRecords(ctx context.Context, ips model.Ips, recordCfg co
 				return nil
 			}
 
+			zoneChanged = true
 			return u.updateRecord(egCtx, ip, *record)
 		})
 	}
 
-	return eg.Wait()
+	return zoneChanged, eg.Wait()
 }
 
 func (u *Updater) getCurrentRecord(ctx context.Context, recordCfg config.Record) (zone, error) {
@@ -174,7 +177,6 @@ func (u *Updater) createRecord(ctx context.Context, ip net.IP, recordType model.
 		return err
 	}
 
-	u.addZoneToRefresh(recordCfg.Zone)
 	return nil
 }
 
@@ -185,12 +187,19 @@ func (u *Updater) updateRecord(ctx context.Context, ip net.IP, record model.Reco
 		return err
 	}
 
-	u.addZoneToRefresh(record.Zone)
 	return nil
 }
 
-func (u *Updater) addZoneToRefresh(zone string) {
-	u.zonesToRefreshLock.Lock()
-	u.zonesToRefresh = append(u.zonesToRefresh, zone)
-	u.zonesToRefreshLock.Unlock()
+func collectChangedZones(records []config.Record, haveZonesChanged []bool) []string {
+	var changedZones []string
+	for i, c := range haveZonesChanged {
+		if c {
+			changedZones = append(changedZones, records[i].Zone)
+		}
+	}
+
+	slices.Sort(changedZones)
+	changedZones = slices.Compact(changedZones)
+
+	return changedZones
 }
