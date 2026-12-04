@@ -65,7 +65,6 @@ func (c *client) fetchIp(ip *net.IP, ctx context.Context, providerUrl string) er
 	res, err := c.Do(req)
 	if err != nil {
 		if isErrNetUnreachable(err) {
-			ip = nil
 			return nil
 		}
 		return fmt.Errorf("ip fetch(%s): failed to get ip: %w", c.transport, err)
