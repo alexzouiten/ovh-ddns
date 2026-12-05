@@ -107,6 +107,8 @@ func (u *Updater) runOnce(parentCtx context.Context) {
 
 // updateRecords returns a boolean telling whether the record's zone was changed.
 func (u *Updater) updateRecords(ctx context.Context, ips model.Ips, recordCfg config.Record) (bool, error) {
+	slog.Debug("updating record", "zone", recordCfg.Zone, "subdomain", recordCfg.Subdomain, "types", recordCfg.Types)
+
 	if ips.V4 == nil && slices.Contains(recordCfg.Types, model.RecordA) {
 		return false, ErrNoV4Address
 	}
