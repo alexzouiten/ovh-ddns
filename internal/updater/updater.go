@@ -88,19 +88,18 @@ func (u *Updater) runOnce(parentCtx context.Context) {
 	changedZones := collectChangedZones(u.cfg.Records, haveZonesChanged)
 	if len(changedZones) == 0 {
 		slog.Debug("no change was made, no zone to refresh")
-		return
-	}
+	} else {
+		slog.Debug(fmt.Sprintf("refreshing %d zones", len(changedZones)), "zones", strings.Join(changedZones, ", "))
 
-	slog.Debug(fmt.Sprintf("refreshing %d zones", len(changedZones)), "zones", strings.Join(changedZones, ", "))
-
-	eg, egCtx = errgroup.WithContext(ctx)
-	for _, zoneToRefresh := range changedZones {
-		eg.Go(func() error {
-			return u.ovh.Refresh(egCtx, zoneToRefresh)
-		})
-	}
-	if err := eg.Wait(); err != nil {
-		slog.Error("error during zone refresh", "error", err)
+		eg, egCtx = errgroup.WithContext(ctx)
+		for _, zoneToRefresh := range changedZones {
+			eg.Go(func() error {
+				return u.ovh.Refresh(egCtx, zoneToRefresh)
+			})
+		}
+		if err := eg.Wait(); err != nil {
+			slog.Error("error during zone refresh", "error", err)
+		}
 	}
 
 	u.previousIps = &currentIps
