@@ -119,6 +119,14 @@ func (u *Updater) updateRecords(ctx context.Context, ips model.Ips, recordCfg co
 		return false, err
 	}
 
+	slog.Debug(
+		"current records",
+		"zone", recordCfg.Zone,
+		"subdomain", recordCfg.Subdomain,
+		"A", currentRecords[model.RecordA],
+		"AAAA", currentRecords[model.RecordAAAA],
+	)
+
 	zoneChanged := false
 
 	eg, egCtx := errgroup.WithContext(ctx)
