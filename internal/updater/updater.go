@@ -174,10 +174,7 @@ func (u *Updater) getCurrentRecord(ctx context.Context, recordCfg config.Record)
 
 	ret := make(zone)
 	for i, record := range records {
-		if record == nil {
-			ret[recordCfg.Types[i]] = record
-		}
-		ret[record.Type] = record
+		ret[recordCfg.Types[i]] = record
 	}
 
 	return ret, nil
