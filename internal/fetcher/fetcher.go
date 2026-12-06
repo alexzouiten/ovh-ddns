@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"syscall"
 
 	"github.com/alexzouiten/ovh-ddns/internal/model"
@@ -82,7 +83,7 @@ func (c *client) fetchIp(ip *net.IP, ctx context.Context, providerUrl string) er
 		return fmt.Errorf("ip fetch(%s): got status code %d. body: '%s'", c.transport, res.StatusCode, body)
 	}
 
-	*ip = net.ParseIP(string(body))
+	*ip = net.ParseIP(strings.TrimSpace(string(body)))
 	if *ip == nil {
 		return fmt.Errorf("ip fetch(%s): '%s' is not a valid IP", c.transport, *ip)
 	}
