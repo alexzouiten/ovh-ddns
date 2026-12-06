@@ -186,6 +186,7 @@ func (u *Updater) createRecord(ctx context.Context, ip net.IP, recordType model.
 		SubDomain: recordCfg.Subdomain,
 		Target:    ip,
 		Ttl:       recordCfg.Ttl,
+		Zone:      recordCfg.Zone,
 	}
 
 	if _, err := u.ovh.PostRecord(ctx, record); err != nil {
